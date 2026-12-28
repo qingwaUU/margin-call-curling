@@ -222,7 +222,7 @@ window.addEventListener("keydown", (event) => {
   ensureAudio();
   if (key === " ") { event.preventDefault(); if (!event.repeat) pressDown(); }
   else if (key === "arrowleft" || key === "a") state.aimAngle = clamp(state.aimAngle - 0.006, -0.34, 0.34);
-  else if (key === "arrowright" || key === "d" && event.shiftKey) state.aimAngle = clamp(state.aimAngle + 0.006, -0.34, 0.34);
+  else if (key === "arrowright") state.aimAngle = clamp(state.aimAngle + 0.006, -0.34, 0.34);
   else if (key === "arrowup") state.aimAngle = clamp(state.aimAngle - 0.006, -0.34, 0.34);
   else if (key === "arrowdown") state.aimAngle = clamp(state.aimAngle + 0.006, -0.34, 0.34);
   else if (key === "q" || key === "e") state.spin = -state.spin;
