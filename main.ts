@@ -1,12 +1,11 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// Margin Call — Curling, Marked Up (Node 22, standard library only): a newsprint proof-sheet
+// curling game — 8 ends, hammer and blank-end rules, free-guard restore, called shots, sweeping
+// that straightens the curl, and an AI skip that picks shots with the same physics. The game is
+// this directory's game/ folder, plain static files a desktop browser loads offline (no library,
+// no network request). This program hands it in: it copies game/ and screenshots/ from beside
+// this file to /output and writes /output/dossier.json, the summary the judge reads, with the
+// vendored make.fun library. The four screenshots in screenshots/ are real browser renders of
+// the game (cover first by name).
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
