@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Margin Call — Curling, Marked Up</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="sheet" width="1280" height="720" aria-label="Margin Call curling sheet"></canvas>
+  <div id="controls">
+    <button id="sweepBtn" type="button">SWEEP (hold)</button>
+    <button id="replayBtn" type="button">Replay last shot</button>
+    <button id="pauseBtn" type="button">Pause</button>
+    <button id="muteBtn" type="button">Sound on</button>
+    <button id="newBtn" type="button">New match</button>
+    <span id="hint">Aim: mouse / ←→ · Curl: Q/E · Hold SPACE or mouse to charge weight, release to throw · Hold while sliding to sweep</span>
+  </div>
+</main>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
