@@ -4,11 +4,18 @@
 [![rank](https://make.fun/badge/best-curling-game-20261228-2125/qingwaUU/margin-call-curling/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 [![reward](https://make.fun/badge/best-curling-game-20261228-2125/qingwaUU/margin-call-curling/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 
-A complete curling match drawn as a marked-up newspaper proof sheet: warm parchment
-instead of blue ice, a red-pencil aim line, graphite-hatched brush trails, and a
-commentary column that keeps score of your decisions. Redlines (coral) vs Footnotes
-(plum), eight ends, hammer and last-stone advantage, against an AI skip that plans
-by simulating the same physics you play.
+A complete curling match drawn as a marked-up newspaper proof sheet: real blue ice
+inside the proof-sheet frame, a red-pencil aim line, a brushed glaze lane where the
+sweepers worked, and a commentary column that keeps score of your decisions.
+Redlines (red) vs Footnotes (purple), eight ends, hammer and last-stone advantage,
+against an AI skip that plans by simulating the same physics you play.
+
+**Second edition.** The sheet is now proper curling ice — pale blue with pebble
+speckle, frost at the boards, a tinted free guard zone and the classic
+blue-white-red house — while the masthead and column keep the newspaper identity.
+The column gained an end-by-end scorecard, granite collisions flash a gold impact
+starburst, and the brush trail is a clean glaze lane with lane edges and diagonal
+brush strokes instead of hatch marks.
 
 Bounty: https://make.fun/bounty/best-curling-game-20261228-2125
 
@@ -27,7 +34,7 @@ style and sound is a file in this repo or synthesized with WebAudio.
   holds the broom off the button against the curl.
 - **Hold while sliding to sweep.** Brushing melts a glaze lane: drag drops and the
   curl straightens, so sweeping visibly bends the line and stretches the stone.
-  The hatched trail shows exactly where the brushes worked.
+  The pale glaze lane shows exactly where the brushes worked.
 - **R** replays the last stone's road, **D** changes the rival skip
   (Rookie / Club / Champion), **P** pauses, **M** mutes, **N** starts a new match.
 

@@ -193,7 +193,12 @@ function drawSheet(ctx, state) {
   for (const ft of [10, 20, 30, 40]) {
     const x = hackX + ft * 15.5;
     line(ctx, x, bottom - 10, x, bottom);
-    text(ctx, `${ft} ft`, x, bottom - 22, `bold 12px ${SERIF}`, "rgba(36,60,90,0.7)", "center");
+    ctx.font = `bold 12px ${SERIF}`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.lineWidth = 4; ctx.strokeStyle = "rgba(238,247,253,0.9)";
+    ctx.strokeText(`${ft} ft`, x, bottom - 22);
+    ctx.fillStyle = "rgba(36,60,90,0.75)";
+    ctx.fillText(`${ft} ft`, x, bottom - 22);
   }
 
   ctx.strokeStyle = PALETTE.ink; ctx.lineWidth = 3;
@@ -415,10 +420,6 @@ function drawColumn(ctx, state) {
   // End-by-end scorecard, set like a results table.
   text(ctx, "SCORECARD", ix, top + 188, `bold 14px ${SERIF}`, PALETTE.ink);
   const cellW = 20, gridX = ix + 38;
-  for (let e = 0; e < 8; e++) {
-    text(ctx, String(e + 1), gridX + e * cellW + cellW / 2, top + 188,
-      `bold 10px ${SERIF}`, PALETTE.graphite, "center");
-  }
   const scores = state.endScores || [];
   for (let t = 0; t < 2; t++) {
     const y = top + 212 + t * 24;
