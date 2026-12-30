@@ -23,7 +23,7 @@ const state = {
   callLine: "Draw to the button.", message: "Mouse aims. Hold SPACE to charge weight, release to throw. D changes rival.",
   ice: ICE_CARDS[4], commentary: [], banner: null, trail: [], ghostTrail: null,
   sweeping: false, movingStone: null, shotRock: null, lastGrade: "",
-  levelIndex: 1, levelName: DIFFICULTY[1].name, paused: false, aimPath: null,
+  levelIndex: 1, levelName: DIFFICULTY[1].name, paused: false, aimPath: null, endScores: [], impact: null,
   aiTimer: 0, settleTimer: 0, snapshot: null, lastTrail: [], sweepSoundAt: 0,
 };
 
@@ -43,7 +43,7 @@ function startEnd(first) {
 }
 
 function newMatch() {
-  state.end = 1; state.score = [0, 0]; state.hammer = 1; state.commentary = [];
+  state.end = 1; state.score = [0, 0]; state.hammer = 1; state.commentary = []; state.endScores = []; state.impact = null;
   state.callLine = "Draw to the button.";
   note("First edition. Redlines to throw, Footnotes hold the hammer.");
   startEnd(true);
@@ -140,6 +140,8 @@ function nextTurn() {
 
 function finishEnd() {
   const result = scoreEnd(state.stones);
+  const row = [0, 0]; if (result.team >= 0) row[result.team] = result.points;
+  state.endScores[state.end - 1] = row;
   if (result.team === -1) {
     note(`End ${state.end} blanked. Hammer stays with ${TEAMS[state.hammer].name}.`);
     bell([392]);
@@ -276,7 +278,7 @@ function presetStone(team, x, y, angle = 0.6) {
 }
 function loadPreset(name) {
   state.paused = true;
-  state.end = 6; state.score = [4, 3]; state.hammer = 1; state.ice = ICE_CARDS[3];
+  state.end = 6; state.score = [4, 3]; state.hammer = 1; state.ice = ICE_CARDS[3]; state.endScores = [[2,0],[0,1],[1,0],[0,2],[1,0]]; state.impact = null;
   state.levelName = DIFFICULTY[1].name;
   state.commentary = [
     "End 6: keen edge. Footnotes hold the hammer.",
@@ -307,8 +309,13 @@ function loadPreset(name) {
     state.message = "Hold while sliding to sweep: the brush straightens the line and stretches the stone.";
     state.weight = 0.68; state.lastGrade = "shot rock — lovely ✎";
     if (name === "takeout") {
-      moving.x = SHEET.teeX - 96; moving.y = SHEET.teeY - 40;
-      state.trail = state.trail.map((p) => ({ x: p.x + 150, y: p.y + 8 }));
+      moving.x = SHEET.teeX - 100; moving.y = SHEET.teeY - 34;
+      state.impact = { x: SHEET.teeX - 82, y: SHEET.teeY - 44, at: performance.now() };
+      state.trail = [];
+      for (let i = 0; i <= 20; i++) { const t = i / 20; state.trail.push({ x: 300 + t * 468, y: SHEET.teeY - 6 - Math.sin(t * 2.2) * 34 }); }
+      state.callLine = "TAKEOUT — GRANITE ON GRANITE!";
+      state.message = "Hit weight, nose on: the shooter rolls, the Footnotes stone leaves.";
+      state.weight = 0.74;
     }
   } else if (name === "aim") {
     state.thrown = [3, 3]; state.turnTeam = 0; state.phase = "aim";
@@ -324,7 +331,7 @@ function loadPreset(name) {
     presetStone(0, SHEET.teeX + 16, SHEET.teeY + 66, 1.9);
     updateShotRock();
     state.banner = { title: "END 6 — REDLINES STEAL 2", sub: "Redlines 6 — 3 Footnotes · hammer changes hands" };
-    state.score = [6, 3];
+    state.score = [6, 3]; state.endScores = [[2,0],[0,1],[1,0],[0,2],[1,0],[2,0]];
     state.callLine = "Steal of two. The column approves.";
     state.message = "Only the team holding shot rock scores — one per stone inside the rival's best.";
   }
@@ -366,7 +373,7 @@ function update(dt) {
     }
     const steps = Math.max(1, Math.round(dt / (1 / 240)));
     for (let i = 0; i < steps; i++) {
-      stepStones(state.stones, dt / steps, state.ice, state.sweeping, (strength) => clack(strength));
+      stepStones(state.stones, dt / steps, state.ice, state.sweeping, (strength, a, b) => { clack(strength); if (strength > 0.22 && a && b) state.impact = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, at: performance.now() }; });
     }
     if (stone) setRumble(Math.min(1, Math.hypot(stone.vx, stone.vy) / 420));
     if (!anyMoving(state.stones)) {

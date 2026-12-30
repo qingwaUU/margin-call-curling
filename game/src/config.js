@@ -1,4 +1,5 @@
 // config.js — sheet geometry, teams, palette and match constants for Margin Call.
+// Second edition: real blue ice inside the proof-sheet frame.
 // The sheet runs left (hack) to right (house) so a full end reads in one landscape frame.
 
 export const VIEW = { w: 1280, h: 720 };
@@ -9,13 +10,13 @@ export const SHEET = {
   hogX: 430,                                         // hog line: stop short and the stone is pulled
   teeX: 868, teeY: 365,                              // centre of the house (the button)
   backX: 992,                                        // back line behind the house
-  stoneR: 17,
+  stoneR: 18,
   rings: [118, 84, 50, 22],                          // 12ft, 8ft, 4ft, button radii in px
 };
 
 export const TEAMS = [
-  { id: 0, name: "REDLINES", short: "RED", stone: "#f06b57", dark: "#b23a2a", ink: "#8c2b1f" },
-  { id: 1, name: "FOOTNOTES", short: "FTN", stone: "#4c315b", dark: "#2e1c38", ink: "#4c315b" },
+  { id: 0, name: "REDLINES", short: "RED", stone: "#e23b2e", dark: "#a32418", ink: "#8c2b1f" },
+  { id: 1, name: "FOOTNOTES", short: "FTN", stone: "#4a2d72", dark: "#2c1a47", ink: "#4a2d72" },
 ];
 
 export const PALETTE = {
