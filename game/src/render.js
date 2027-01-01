@@ -17,14 +17,16 @@ const CM_PER_PX = 182.9 / SHEET.rings[0]; // 12ft ring radius = 182.9cm
 const SPECKS = (() => {
   let seed = 20261231;
   const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  // Sparse, fixed-alpha speckle: enough ice texture to read, few enough
+  // stray pixels that the screenshot PNGs stay under the dossier size cap.
   const pts = [];
-  for (let i = 0; i < 520; i++) pts.push({
+  for (let i = 0; i < 130; i++) pts.push({
     x: SHEET.left + 4 + rnd() * (SHEET.right - SHEET.left - 8),
     y: SHEET.top + 4 + rnd() * (SHEET.bottom - SHEET.top - 8),
-    r: rnd() < 0.72 ? 1 : 2, a: 0.25 + rnd() * 0.25, blue: rnd() < 0.4,
+    r: rnd() < 0.8 ? 1 : 2, a: 0.32, blue: rnd() < 0.4,
   });
   const crowd = [];
-  for (let i = 0; i < 260; i++) crowd.push({ x: rnd() * VIEW.w, y: rnd() * 14, c: ["#27407e", "#3b5aa8", "#7d94c9", "#c8d4f2"][i % 4] });
+  for (let i = 0; i < 64; i++) crowd.push({ x: rnd() * VIEW.w, y: rnd() * 14, c: ["#27407e", "#3b5aa8", "#7d94c9", "#c8d4f2"][i % 4] });
   return { pts, crowd };
 })();
 
@@ -39,6 +41,28 @@ function text(ctx, str, x, y, font, color, align = "left") {
   ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = "middle";
   ctx.fillText(str, x, y);
 }
+// Shrink-to-fit: "Arial Narrow" is absent on some renderers and the fallback
+// sans is far wider, so any label with a hard slot is measured and scaled
+// down until it fits maxW instead of trusting the nominal size.
+function fitText(ctx, str, x, y, weight, size, maxW, color, align = "left") {
+  let s = size;
+  ctx.font = `${weight} ${s}px ${SANS}`;
+  while (s > 9 && ctx.measureText(str).width > maxW) {
+    s -= 0.5; ctx.font = `${weight} ${s}px ${SANS}`;
+  }
+  text(ctx, str, x, y, ctx.font, color, align);
+}
+// Word-wrap into lines that fit maxW at the given font.
+function wrapLines(ctx, str, font, maxW) {
+  ctx.font = font;
+  const lines = []; let cur = "";
+  for (const word of str.split(" ")) {
+    if (cur && ctx.measureText(`${cur} ${word}`).width > maxW) { lines.push(cur); cur = word; }
+    else cur = cur ? `${cur} ${word}` : word;
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
 function polyline(ctx, pts) {
   if (!pts || pts.length < 2) return;
   ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
@@ -49,9 +73,7 @@ export function measureCm(stone) { return Math.round(distToButton(stone) * CM_PE
 
 // ---- top broadcast bar: title, LIVE, score bug, shot clock -------------------
 function drawTopBar(ctx, state) {
-  const grad = ctx.createLinearGradient(0, 0, 0, 112);
-  grad.addColorStop(0, NAVY2); grad.addColorStop(1, NAVY);
-  ctx.fillStyle = grad; ctx.fillRect(0, 0, VIEW.w, 112);
+  ctx.fillStyle = NAVY; ctx.fillRect(0, 0, VIEW.w, 112);
   for (const c of SPECKS.crowd) { ctx.fillStyle = c.c; ctx.fillRect(c.x, c.y, 3, 3); }
   ctx.fillStyle = GOLD; ctx.fillRect(0, 108, VIEW.w, 4);
 
@@ -103,9 +125,7 @@ function drawSheet(ctx, state) {
   text(ctx, "SWEEP HARD  ·  HOUSE CAM LIVE  ·  SHOT CLOCK 30s", (left + right) / 2, bottom + 9,
     `900 13px ${SANS}`, "#9fb6e8", "center");
 
-  const grad = ctx.createLinearGradient(0, top, 0, bottom);
-  grad.addColorStop(0, "#f2f9ff"); grad.addColorStop(1, "#d7ebfa");
-  ctx.fillStyle = grad; ctx.fillRect(left, top, right - left, bottom - top);
+  ctx.fillStyle = "#e9f5fd"; ctx.fillRect(left, top, right - left, bottom - top);
   ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip();
   for (const p of SPECKS.pts) {
     ctx.fillStyle = p.blue ? `rgba(140,190,225,${p.a})` : `rgba(255,255,255,${p.a})`;
@@ -126,7 +146,9 @@ function drawSheet(ctx, state) {
   ctx.strokeStyle = "rgba(36,60,90,0.35)"; ctx.lineWidth = 2;
   ctx.setLineDash([14, 10]); line(ctx, left + 6, teeY, right - 6, teeY);
   ctx.setLineDash([]); line(ctx, teeX, top + 6, teeX, bottom - 6);
-  text(ctx, "FREE GUARD ZONE", (hogX + teeX - rings[0]) / 2, teeY - rings[0] + 20,
+  // Label sits left of centre so a sweeping stone's brushes and SWEEP!
+  // bubble in front of the house never paint over it.
+  text(ctx, "FREE GUARD ZONE", (hogX + teeX - rings[0]) / 2 - 52, teeY - rings[0] + 20,
     `900 14px ${SANS}`, "#2f5d8a", "center");
 
   ctx.strokeStyle = RED; ctx.lineWidth = 5;
@@ -204,10 +226,18 @@ export function drawStone(ctx, stone, state, ghost = false) {
     ctx.strokeStyle = GOLD; ctx.lineWidth = 3.5; ctx.setLineDash([7, 5]);
     ctx.beginPath(); ctx.arc(stone.x, stone.y, SHEET.stoneR + 7, 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
-    rr(ctx, stone.x - 118, stone.y - SHEET.stoneR - 34, 104, 22, 4);
+    // Label parks above the house (never over the rings) with a leader line
+    // down to the stone; x is clamped inside the sheet.
+    const lw = 118, lh = 22;
+    const lx = Math.max(SHEET.left + 4, Math.min(SHEET.right - lw - 4, stone.x + 34 - lw / 2));
+    const ly = SHEET.teeY - SHEET.rings[0] - lh - 12;
+    ctx.strokeStyle = GOLD; ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
+    line(ctx, lx + lw / 2, ly + lh, stone.x, stone.y - SHEET.stoneR - 8);
+    ctx.setLineDash([]);
+    rr(ctx, lx, ly, lw, lh, 4);
     ctx.fillStyle = NAVY; ctx.fill();
-    text(ctx, `SHOT ROCK ${measureCm(stone)}cm`, stone.x - 66, stone.y - SHEET.stoneR - 23,
-      `900 13px ${SANS}`, GOLD, "center");
+    fitText(ctx, `SHOT ROCK ${measureCm(stone)}cm`, lx + lw / 2, ly + lh / 2,
+      900, 13, lw - 10, GOLD, "center");
     ctx.restore();
   }
 }
@@ -218,10 +248,8 @@ function drawStoneAt(ctx, x, y, r, stone, ghost = false) {
   if (ghost) ctx.globalAlpha = 0.45;
   ctx.beginPath(); ctx.ellipse(x + 3, y + 5, r * 1.02, r * 0.82, 0, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(20,40,60,0.28)"; ctx.fill();
-  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.15, x, y, r);
-  g.addColorStop(0, "#f4f6f8"); g.addColorStop(0.62, "#c9d2da"); g.addColorStop(1, "#8d9aa6");
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = NAVY; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.fillStyle = "#ccd6df"; ctx.fill(); ctx.strokeStyle = NAVY; ctx.lineWidth = 2.5; ctx.stroke();
   ctx.beginPath(); ctx.arc(x, y, r * 0.62, 0, Math.PI * 2);
   ctx.fillStyle = team.stone; ctx.fill(); ctx.strokeStyle = team.dark; ctx.lineWidth = 2; ctx.stroke();
   const hx = Math.cos(stone.angle || 0) * r * 0.44, hy = Math.sin(stone.angle || 0) * r * 0.44;
@@ -261,10 +289,13 @@ function drawSweeping(ctx, state) {
     ctx.beginPath(); ctx.arc(bx + 14, by, 9, 0, Math.PI * 2);
     ctx.fillStyle = team.stone; ctx.fill(); ctx.strokeStyle = team.dark; ctx.lineWidth = 2; ctx.stroke();
   }
+  // Bubble rides high above the stone so it clears the FREE GUARD ZONE
+  // label painted on the ice below it.
+  const sweepY = Math.max(SHEET.top + 16, stone.y - 90);
   ctx.font = `900 24px ${SANS}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.lineWidth = 6; ctx.strokeStyle = NAVY;
-  ctx.strokeText("SWEEP!", stone.x + 30, stone.y - 58);
-  ctx.fillStyle = GOLD; ctx.fillText("SWEEP!", stone.x + 30, stone.y - 58);
+  ctx.strokeText("SWEEP!", stone.x + 18, sweepY);
+  ctx.fillStyle = GOLD; ctx.fillText("SWEEP!", stone.x + 18, sweepY);
   ctx.restore();
 }
 
@@ -289,8 +320,8 @@ function drawHouseCam(ctx, state) {
   const x = RAIL_X, y = SHEET.top, w = RAIL_W, h = 238;
   rr(ctx, x, y, w, h, 8); ctx.fillStyle = PANEL; ctx.fill();
   ctx.strokeStyle = GOLD; ctx.lineWidth = 2.5; ctx.stroke();
-  rr(ctx, x + 10, y + 10, 104, 24, 4); ctx.fillStyle = RED; ctx.fill();
-  text(ctx, "◉ HOUSE CAM", x + 62, y + 23, `900 14px ${SANS}`, WHITE, "center");
+  rr(ctx, x + 10, y + 10, 112, 24, 4); ctx.fillStyle = RED; ctx.fill();
+  fitText(ctx, "◉ HOUSE CAM", x + 66, y + 23, 900, 14, 104, WHITE, "center");
   text(ctx, "ZOOM ×1.3", x + w - 12, y + 23, `700 13px ${SANS}`, CYAN, "right");
 
   // True magnified re-render of the house crop, clipped to the PiP window.
@@ -327,8 +358,8 @@ function drawHouseCam(ctx, state) {
   rr(ctx, vx, vy, vw, vh, 6); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 1.5; ctx.stroke();
 
   const s = state.shotRock;
-  text(ctx, s ? `MEASURE  ${TEAMS[s.team].short}  ${measureCm(s)} cm to button` : "MEASURE  —  house empty",
-    x + w / 2, y + h - 20, `900 15px ${SANS}`, s ? GOLD : "#8fa0c4", "center");
+  fitText(ctx, s ? `MEASURE ${TEAMS[s.team].short} ${measureCm(s)}cm to button` : "MEASURE — house empty",
+    x + w / 2, y + h - 20, 900, 15, w - 20, s ? GOLD : "#8fa0c4", "center");
 }
 
 function drawShotLog(ctx, state) {
@@ -336,14 +367,14 @@ function drawShotLog(ctx, state) {
   rr(ctx, x, y, w, h, 8); ctx.fillStyle = PANEL; ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1.5; ctx.stroke();
   text(ctx, "SHOT LOG", x + 12, y + 18, `900 16px ${SANS}`, WHITE);
-  text(ctx, `ICE: ${state.ice.name}`, x + w - 12, y + 18, `700 12px ${SANS}`, CYAN, "right");
+  fitText(ctx, `ICE: ${state.ice.name}`, x + w - 12, y + 18, 700, 12, 118, CYAN, "right");
   const rows = (state.shotLog || []).slice(0, 5);
   if (!rows.length) text(ctx, "No stones thrown yet.", x + 12, y + 46, `italic 14px ${SANS}`, "#8fa0c4");
   rows.forEach((r, i) => {
     const ry = y + 44 + i * 16;
     ctx.fillStyle = TEAMS[r.team].stone; ctx.fillRect(x + 12, ry - 6, 10, 12);
-    text(ctx, `${TEAMS[r.team].short} ${r.call}`, x + 28, ry, `700 13px ${SANS}`, WHITE);
-    text(ctx, r.grade, x + w - 12, ry, `700 13px ${SANS}`, GOLD, "right");
+    fitText(ctx, `${TEAMS[r.team].short} ${r.call}`, x + 28, ry, 700, 13, 92, WHITE);
+    fitText(ctx, r.grade, x + w - 12, ry, 700, 13, 104, GOLD, "right");
   });
 }
 
@@ -359,27 +390,28 @@ function drawModeCard(ctx, state) {
       const done = state.tournament.results[i];
       const current = i === state.tournament.round && !done;
       text(ctx, round.short, x + 12, ry, `900 14px ${SANS}`, current ? CYAN : "#8fa0c4");
-      text(ctx, SKIPS[round.skipIndex].name, x + 48, ry, `700 14px ${SANS}`, WHITE);
+      fitText(ctx, SKIPS[round.skipIndex].name, x + 48, ry, 700, 14, w - 48 - 62, WHITE);
       text(ctx, done ? (done === "W" ? "WON ✓" : "LOST ✕") : current ? "● LIVE" : "—",
         x + w - 12, ry, `900 13px ${SANS}`, done === "W" ? "#3ddc84" : done ? RED : CYAN, "right");
     });
   } else if (state.mode === "challenge") {
     const p = PUZZLES[state.puzzleIndex];
-    text(ctx, `PUZZLE ${state.puzzleIndex + 1}/6 · ${p.name}`, x + 12, y + 18, `900 14px ${SANS}`, GOLD);
-    text(ctx, `TARGET: ${p.target}`, x + 12, y + 42, `900 14px ${SANS}`, WHITE);
-    const words = p.brief.split(" "); let lineStr = "", ly = y + 64;
-    ctx.font = `13px ${SANS}`;
-    for (const word of words) {
-      if (ctx.measureText(`${lineStr} ${word}`).width > w - 24 && lineStr) {
-        text(ctx, lineStr, x + 12, ly, `13px ${SANS}`, "#bcd0ff"); ly += 16; lineStr = word;
-      } else lineStr = lineStr ? `${lineStr} ${word}` : word;
+    fitText(ctx, `PUZZLE ${state.puzzleIndex + 1}/6 · ${p.name}`, x + 12, y + 18, 900, 14, w - 24, GOLD);
+    fitText(ctx, `TARGET: ${p.target}`, x + 12, y + 42, 900, 14, w - 24, WHITE);
+    let ly = y + 64;
+    for (const lineStr of wrapLines(ctx, p.brief, `13px ${SANS}`, w - 24)) {
+      if (ly >= y + h - 6) break;
+      text(ctx, lineStr, x + 12, ly, `13px ${SANS}`, "#bcd0ff"); ly += 16;
     }
-    if (lineStr && ly < y + h - 6) text(ctx, lineStr, x + 12, ly, `13px ${SANS}`, "#bcd0ff");
   } else {
-    text(ctx, "RIVAL SKIP  (D to change)", x + 12, y + 18, `900 14px ${SANS}`, GOLD);
-    text(ctx, skip.name, x + 12, y + 42, `900 19px ${SANS}`, WHITE);
-    text(ctx, skip.title, x + 12, y + 64, `700 13px ${SANS}`, CYAN);
-    text(ctx, skip.blurb, x + 12, y + 86, `italic 12.5px ${SANS}`, "#bcd0ff");
+    fitText(ctx, "RIVAL SKIP  (D to change)", x + 12, y + 18, 900, 14, w - 24, GOLD);
+    fitText(ctx, skip.name, x + 12, y + 42, 900, 19, w - 24, WHITE);
+    fitText(ctx, skip.title, x + 12, y + 64, 700, 13, w - 24, CYAN);
+    let ly = y + 84;
+    for (const lineStr of wrapLines(ctx, skip.blurb, `italic 12px ${SANS}`, w - 24)) {
+      if (ly >= y + h - 6) break;
+      text(ctx, lineStr, x + 12, ly, `italic 12px ${SANS}`, "#bcd0ff"); ly += 16;
+    }
   }
 }
 
@@ -397,8 +429,10 @@ function drawModeOverlay(ctx, state) {
     const done = state.tournament.results[i];
     rr(ctx, x + 18, ry - 15, w - 36, 30, 6);
     ctx.fillStyle = i === state.tournament.round && !done ? NAVY2 : "rgba(255,255,255,0.07)"; ctx.fill();
-    text(ctx, round.stage, x + 30, ry, `900 15px ${SANS}`, CYAN);
-    text(ctx, `${sk.name} — ${sk.title}`, x + 172, ry, `700 15px ${SANS}`, WHITE);
+    // Three fixed columns — stage | name · short title | status — each
+    // shrink-to-fit inside its slot so they can never collide.
+    fitText(ctx, round.stage, x + 30, ry, 900, 14, 122, CYAN);
+    fitText(ctx, `${sk.name} · ${sk.title.replace(/^THE /, "")}`, x + 162, ry, 700, 14, 216, WHITE);
     text(ctx, done ? (done === "W" ? "WON ✓" : "LOST ✕") : i === state.tournament.round ? "● LIVE" : "LOCKED",
       x + w - 30, ry, `900 13px ${SANS}`, done === "W" ? "#3ddc84" : done ? RED : GOLD, "right");
   });
@@ -449,10 +483,11 @@ function drawLowerThird(ctx, state) {
   const y = 626;
   ctx.fillStyle = NAVY; ctx.fillRect(0, y, VIEW.w, VIEW.h - y);
   ctx.fillStyle = RED; ctx.fillRect(0, y, 10, VIEW.h - y);
+  // Headline column stops 16px short of the weight meter (mx = 640).
   const headline = state.phase === "over" ? state.message : state.callLine;
-  text(ctx, headline, 36, y + 28, `900 27px ${SANS}`, WHITE);
-  if (state.phase !== "over") text(ctx, state.message, 36, y + 60, `15px ${SANS}`, "#bcd0ff");
-  if (state.lastGrade) text(ctx, state.lastGrade, 36, y + 82, `900 15px ${SANS}`, GOLD);
+  fitText(ctx, headline, 36, y + 28, 900, 27, 588, WHITE);
+  if (state.phase !== "over") fitText(ctx, state.message, 36, y + 60, 400, 15, 588, "#bcd0ff");
+  if (state.lastGrade) fitText(ctx, state.lastGrade, 36, y + 82, 900, 15, 588, GOLD);
 
   const mx = 640, mw = 380, my = y + 30, mh = 20;
   text(ctx, "WEIGHT", mx, y + 16, `900 14px ${SANS}`, CYAN);
@@ -470,9 +505,11 @@ function drawLowerThird(ctx, state) {
   ctx.closePath(); ctx.fill();
   ctx.lineWidth = 2.5; ctx.strokeStyle = WHITE; line(ctx, px, my - 1, px, my + mh);
 
-  text(ctx, state.spin > 0 ? "CURL ↷ IN (Q/E)" : "CURL ↶ OUT (Q/E)", 1050, y + 28, `900 18px ${SANS}`, GOLD);
-  text(ctx, "1 Draw · 2 Guard · 3 Hit · 4 Peel", 1050, y + 54, `14px ${SANS}`, "#bcd0ff");
-  text(ctx, "T Tournament · C Challenge · N Match", 1050, y + 76, `900 14px ${SANS}`, CYAN);
+  // Right block is right-aligned to the canvas edge and shrink-to-fit, so
+  // it stays inside 1280 and clear of the weight meter (ends at 1020).
+  fitText(ctx, state.spin > 0 ? "CURL ↷ IN (Q/E)" : "CURL ↶ OUT (Q/E)", 1246, y + 28, 900, 17, 216, GOLD, "right");
+  fitText(ctx, "1 Draw · 2 Guard · 3 Hit · 4 Peel", 1246, y + 54, 400, 13.5, 216, "#bcd0ff", "right");
+  fitText(ctx, "T Tournament · C Challenge · N Match", 1246, y + 76, 900, 13, 216, CYAN, "right");
 }
 
 function drawBanner(ctx, state) {
@@ -481,8 +518,8 @@ function drawBanner(ctx, state) {
   ctx.fillStyle = "rgba(10,22,51,0.94)"; ctx.fill();
   ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.stroke();
   ctx.fillStyle = RED; ctx.fillRect(110, 150, 12, 104);
-  text(ctx, state.banner.title, 446, 192, `900 38px ${SANS}`, WHITE, "center");
-  text(ctx, state.banner.sub, 446, 232, `700 19px ${SANS}`, CYAN, "center");
+  fitText(ctx, state.banner.title, 446, 192, 900, 38, 620, WHITE, "center");
+  fitText(ctx, state.banner.sub, 446, 232, 700, 19, 620, CYAN, "center");
 }
 
 export function drawScene(ctx, state) {
