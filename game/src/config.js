@@ -1,5 +1,5 @@
-// config.js — sheet geometry, teams, palette and match constants for Margin Call.
-// Second edition: real blue ice inside the proof-sheet frame.
+// config.js — sheet geometry, teams, palette and match constants for Broom & Board.
+// Third edition: championship curling as a TV broadcast — navy arena, bright ice.
 // The sheet runs left (hack) to right (house) so a full end reads in one landscape frame.
 
 export const VIEW = { w: 1280, h: 720 };
@@ -15,14 +15,14 @@ export const SHEET = {
 };
 
 export const TEAMS = [
-  { id: 0, name: "REDLINES", short: "RED", stone: "#e23b2e", dark: "#a32418", ink: "#8c2b1f" },
-  { id: 1, name: "FOOTNOTES", short: "FTN", stone: "#4a2d72", dark: "#2c1a47", ink: "#4a2d72" },
+  { id: 0, name: "REDLINES", short: "RED", stone: "#e23b2e", dark: "#a32418", ink: "#c22a1e" },
+  { id: 1, name: "GOLD RUSH", short: "GLD", stone: "#f2b705", dark: "#b07f00", ink: "#9a6f00" },
 ];
 
 export const PALETTE = {
-  paper: "#f3e8cf", paperLight: "#fff8e8", ink: "#242321", pencil: "#c0392b",
-  terracotta: "#c85a45", mustard: "#e2b34b", sage: "#879477", graphite: "#5a554c",
-  column: "#efe0c2", rule: "#b8a67e",
+  paper: "#0a1633", paperLight: "#ffffff", ink: "#0a1633", pencil: "#e23b2e",
+  terracotta: "#ff8a3d", mustard: "#ffc61a", sage: "#3ddc84", graphite: "#5a6b94",
+  column: "#0e1d47", rule: "#35c4ff",
 };
 
 export const MATCH = {

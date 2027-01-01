@@ -1,253 +1,176 @@
-// render.js — Margin Call, second edition: real blue ice inside the proof-sheet frame.
-// The newspaper masthead and column stay; the sheet itself is now proper curling ice —
-// pale blue, classic blue-white-red house, a brushed glaze lane and a printed scorecard.
+// render.js — BROOM & BOARD, championship curling as a TV broadcast.
+// Deep-navy arena, bright ice, classic blue-white-red house, and the full
+// broadcast furniture: LIVE score bug with shot clock, lower-third call bar,
+// HOUSE CAM picture-in-picture with a measure caliper, shot-log ticker,
+// tournament ladder / puzzle card, and an end-by-end scorecard graphic.
 
-import { VIEW, SHEET, TEAMS, PALETTE } from "./config.js";
-import { distToButton } from "./physics.js";
+import { VIEW, SHEET, TEAMS } from "./config.js";
+import { distToButton, inHouse } from "./physics.js";
+import { SKIPS } from "./skips.js";
+import { TOURNAMENT_ROUNDS, PUZZLES } from "./modes.js";
 
-const SERIF = 'Georgia, "Times New Roman", serif';
-const HAND = '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
+const SANS = '"Arial Narrow", Arial, Helvetica, sans-serif';
+const NAVY = "#0a1633", NAVY2 = "#12245c", PANEL = "#0e1d47";
+const GOLD = "#ffc61a", RED = "#e23b2e", CYAN = "#35c4ff", WHITE = "#ffffff";
+const CM_PER_PX = 182.9 / SHEET.rings[0]; // 12ft ring radius = 182.9cm
 
-// Deterministic ice texture: fixed-seed LCG so every frame (and screenshot) is identical.
 const SPECKS = (() => {
   let seed = 20261231;
   const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const pts = [];
-  for (let i = 0; i < 520; i++) {
-    pts.push({
-      x: SHEET.left + 4 + rnd() * (SHEET.right - SHEET.left - 8),
-      y: SHEET.top + 4 + rnd() * (SHEET.bottom - SHEET.top - 8),
-      r: rnd() < 0.72 ? 1 : 2,
-      a: 0.25 + rnd() * 0.25,
-      blue: rnd() < 0.4,
-    });
-  }
-  const scratches = [];
-  for (let i = 0; i < 14; i++) {
-    const x = SHEET.left + 30 + rnd() * (SHEET.right - SHEET.left - 160);
-    const y = SHEET.top + 24 + rnd() * (SHEET.bottom - SHEET.top - 48);
-    scratches.push({ x, y, dx: 46 + rnd() * 84, dy: (rnd() - 0.5) * 26 });
-  }
-  return { pts, scratches };
+  for (let i = 0; i < 520; i++) pts.push({
+    x: SHEET.left + 4 + rnd() * (SHEET.right - SHEET.left - 8),
+    y: SHEET.top + 4 + rnd() * (SHEET.bottom - SHEET.top - 8),
+    r: rnd() < 0.72 ? 1 : 2, a: 0.25 + rnd() * 0.25, blue: rnd() < 0.4,
+  });
+  const crowd = [];
+  for (let i = 0; i < 260; i++) crowd.push({ x: rnd() * VIEW.w, y: rnd() * 14, c: ["#27407e", "#3b5aa8", "#7d94c9", "#c8d4f2"][i % 4] });
+  return { pts, crowd };
 })();
 
 function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
-
-function line(ctx, x1, y1, x2, y2) {
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-}
-
+function line(ctx, x1, y1, x2, y2) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
 function text(ctx, str, x, y, font, color, align = "left") {
   ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = "middle";
   ctx.fillText(str, x, y);
 }
-
-function wrapLines(ctx, str, maxW) {
-  const words = String(str || "").split(/\s+/).filter(Boolean);
-  const lines = [];
-  let cur = "";
-  for (const w of words) {
-    const next = cur ? `${cur} ${w}` : w;
-    if (ctx.measureText(next).width > maxW && cur) { lines.push(cur); cur = w; }
-    else cur = next;
-  }
-  if (cur) lines.push(cur);
-  return lines;
-}
-
 function polyline(ctx, pts) {
   if (!pts || pts.length < 2) return;
-  ctx.beginPath();
-  ctx.moveTo(pts[0].x, pts[0].y);
+  ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
   ctx.stroke();
 }
+export function measureCm(stone) { return Math.round(distToButton(stone) * CM_PER_PX); }
 
-// ---- masthead: the newspaper identity, unchanged coordinates -----------------
-function drawMasthead(ctx, state) {
-  text(ctx, "MARGIN CALL", 40, 40, `900 40px ${SERIF}`, PALETTE.ink);
-  text(ctx, "curling, marked up", 348, 46, `italic 15px ${HAND}`, PALETTE.pencil);
-  text(ctx, `END ${state.end} / 8`, 545, 40, `900 30px ${SERIF}`, PALETTE.ink, "center");
-  text(ctx, `${TEAMS[0].name} ${state.score[0]}`, 725, 40, `900 32px ${SERIF}`, TEAMS[0].ink, "center");
-  text(ctx, "—", 838, 40, `900 32px ${SERIF}`, PALETTE.ink, "center");
-  text(ctx, `${state.score[1]} ${TEAMS[1].name}`, 985, 40, `900 32px ${SERIF}`, TEAMS[1].ink, "center");
+// ---- top broadcast bar: title, LIVE, score bug, shot clock -------------------
+function drawTopBar(ctx, state) {
+  const grad = ctx.createLinearGradient(0, 0, 0, 112);
+  grad.addColorStop(0, NAVY2); grad.addColorStop(1, NAVY);
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, VIEW.w, 112);
+  for (const c of SPECKS.crowd) { ctx.fillStyle = c.c; ctx.fillRect(c.x, c.y, 3, 3); }
+  ctx.fillStyle = GOLD; ctx.fillRect(0, 108, VIEW.w, 4);
 
-  const hammerTeam = TEAMS[state.hammer] || TEAMS[1];
-  rr(ctx, 1108, 66, 156, 30, 4);
-  ctx.fillStyle = hammerTeam.stone; ctx.fill();
-  ctx.strokeStyle = PALETTE.ink; ctx.lineWidth = 2; ctx.stroke();
-  text(ctx, `⚒ HAMMER: ${hammerTeam.short}`, 1186, 82, `900 16px ${SERIF}`, "#ffffff", "center");
+  text(ctx, "BROOM & BOARD", 36, 38, `900 42px ${SANS}`, WHITE);
+  text(ctx, "CHAMPIONSHIP CURLING", 38, 74, `700 17px ${SANS}`, CYAN);
+  rr(ctx, 38, 86, 64, 20, 4); ctx.fillStyle = RED; ctx.fill();
+  text(ctx, "● LIVE", 70, 97, `900 14px ${SANS}`, WHITE, "center");
+  const modeLabel = state.mode === "tournament" ? `TOURNAMENT · ${TOURNAMENT_ROUNDS[state.tournament.round].stage}`
+    : state.mode === "challenge" ? `CHALLENGE ${state.puzzleIndex + 1}/6 · ${PUZZLES[state.puzzleIndex].name}`
+    : "MATCH PLAY";
+  text(ctx, modeLabel, 112, 97, `700 15px ${SANS}`, "#bcd0ff");
 
-  const turn = state.phase === "over" ? "FINAL EDITION" : `${TEAMS[state.turnTeam].name} TO THROW`;
-  text(ctx, turn, 40, 82, `bold 16px ${SERIF}`, TEAMS[state.turnTeam].ink);
-
-  // Stone pips: eight per team, thrown ones greyed out.
+  // Score bug: team blocks, big score, end, hammer, shot clock.
+  const bx = 560, by = 16, bw = 684, bh = 84;
+  rr(ctx, bx, by, bw, bh, 8); ctx.fillStyle = "#ffffff"; ctx.fill();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.stroke();
   for (let t = 0; t < 2; t++) {
+    const x = bx + 14 + t * 250;
+    ctx.fillStyle = TEAMS[t].stone; ctx.fillRect(x, by + 12, 14, 60);
+    text(ctx, TEAMS[t].name, x + 24, by + 28, `900 21px ${SANS}`, NAVY);
+    text(ctx, t === 1 ? SKIPS[state.skipIndex].name : "YOU · SKIP", x + 24, by + 54, `700 13px ${SANS}`, "#5a6b94");
+    text(ctx, String(state.score[t]), x + 196, by + 44, `900 52px ${SANS}`, NAVY, "center");
+    if (state.hammer === t) text(ctx, "⚒", x + 228, by + 24, `900 22px ${SANS}`, RED, "center");
+    // stones remaining pips under the name
     for (let i = 0; i < 8; i++) {
-      const x = 300 + t * 190 + i * 21, y = 82;
-      ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2);
-      if (i < (state.thrown[t] || 0)) {
-        ctx.fillStyle = "#b9b2a4"; ctx.fill();
-        ctx.strokeStyle = PALETTE.graphite; ctx.lineWidth = 1.5; ctx.stroke();
-      } else {
-        ctx.fillStyle = PALETTE.paperLight; ctx.fill();
-        ctx.strokeStyle = TEAMS[t].stone; ctx.lineWidth = 2.5; ctx.stroke();
-      }
+      ctx.beginPath(); ctx.arc(x + 30 + i * 17, by + 72, 6, 0, Math.PI * 2);
+      if (i < (state.thrown[t] || 0)) { ctx.fillStyle = "#c3cbdd"; ctx.fill(); }
+      else { ctx.fillStyle = "#fff"; ctx.fill(); ctx.strokeStyle = TEAMS[t].stone; ctx.lineWidth = 2.5; ctx.stroke(); }
     }
   }
-
-  ctx.strokeStyle = PALETTE.ink;
-  ctx.lineWidth = 3; line(ctx, 32, 104, 1248, 104);
-  ctx.lineWidth = 1; line(ctx, 32, 109, 1248, 109);
+  text(ctx, "—", bx + 250, by + 44, `900 34px ${SANS}`, "#8fa0c4", "center");
+  const endLabel = state.mode === "challenge" ? `PUZZLE ${state.puzzleIndex + 1}/6` : `END ${Math.min(state.end, state.matchEnds)}/${state.matchEnds}`;
+  rr(ctx, bx + 516, by + 10, 156, 30, 5); ctx.fillStyle = NAVY; ctx.fill();
+  text(ctx, endLabel, bx + 594, by + 26, `900 18px ${SANS}`, WHITE, "center");
+  const clock = Math.max(0, Math.ceil(state.shotClock ?? 30));
+  rr(ctx, bx + 516, by + 46, 156, 30, 5);
+  ctx.fillStyle = clock <= 10 && state.phase === "aim" ? RED : "#e8edf8"; ctx.fill();
+  text(ctx, `⏱ SHOT 0:${String(clock).padStart(2, "0")}`,
+    bx + 594, by + 62, `900 18px ${SANS}`, clock <= 10 && state.phase === "aim" ? WHITE : NAVY, "center");
 }
 
-// ---- the sheet: real ice -----------------------------------------------------
+// ---- the sheet ----------------------------------------------------------------
 function drawSheet(ctx, state) {
   const { left, right, top, bottom, hackX, hogX, teeX, teeY, backX, rings } = SHEET;
+  // Arena boards with broadcast hoardings.
+  ctx.fillStyle = NAVY2; ctx.fillRect(left - 18, top - 18, right - left + 36, bottom - top + 36);
+  text(ctx, "BROOM & BOARD  ·  CHAMPIONSHIP CURLING  ·  BROOM & BOARD", (left + right) / 2, top - 9,
+    `900 13px ${SANS}`, "#9fb6e8", "center");
+  text(ctx, "SWEEP HARD  ·  HOUSE CAM LIVE  ·  SHOT CLOCK 30s", (left + right) / 2, bottom + 9,
+    `900 13px ${SANS}`, "#9fb6e8", "center");
 
   const grad = ctx.createLinearGradient(0, top, 0, bottom);
-  grad.addColorStop(0, "#eef7fd");
-  grad.addColorStop(1, "#d9ebf7");
-  ctx.fillStyle = grad;
-  ctx.fillRect(left, top, right - left, bottom - top);
-
-  // Pebble speckle + skate scratches, clipped to the ice.
-  ctx.save();
-  ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip();
+  grad.addColorStop(0, "#f2f9ff"); grad.addColorStop(1, "#d7ebfa");
+  ctx.fillStyle = grad; ctx.fillRect(left, top, right - left, bottom - top);
+  ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip();
   for (const p of SPECKS.pts) {
     ctx.fillStyle = p.blue ? `rgba(140,190,225,${p.a})` : `rgba(255,255,255,${p.a})`;
     ctx.fillRect(p.x, p.y, p.r, p.r);
   }
-  ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.lineWidth = 1.5; ctx.lineCap = "round";
-  for (const s of SPECKS.scratches) line(ctx, s.x, s.y, s.x + s.dx, s.y + s.dy);
-
-  // Free guard zone tint, hog line to the front of the house.
   ctx.fillStyle = "rgba(47,111,178,0.10)";
   ctx.fillRect(hogX, teeY - rings[0], (teeX - rings[0]) - hogX, rings[0] * 2);
-
-  // Frost creeping in from the boards.
-  const frost = (x0, y0, x1, y1) => {
-    const g = ctx.createLinearGradient(x0, y0, x1, y1);
-    g.addColorStop(0, "rgba(255,255,255,0.55)");
-    g.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0) || right - left, Math.abs(y1 - y0) || bottom - top);
-  };
-  frost(left, top, left + 26, top);
-  frost(right, top, right - 26, top);
-  frost(left, top, left, top + 22);
-  frost(left, bottom, left, bottom - 22);
   ctx.restore();
 
-  // The house: classic blue / white / red / white, painted under the ice lines.
-  const ringColors = ["#2f6fb2", "#ffffff", "#d23b2e", "#ffffff"];
+  const ringColors = ["#2456c8", "#ffffff", "#d23b2e", "#ffffff"];
   for (let i = 0; i < rings.length; i++) {
     ctx.beginPath(); ctx.arc(teeX, teeY, rings[i], 0, Math.PI * 2);
     ctx.fillStyle = ringColors[i]; ctx.fill();
-    ctx.strokeStyle = PALETTE.ink; ctx.lineWidth = i === 0 ? 3.5 : 2; ctx.stroke();
+    ctx.strokeStyle = NAVY; ctx.lineWidth = i === 0 ? 3.5 : 2; ctx.stroke();
   }
-  ctx.beginPath(); ctx.arc(teeX, teeY, 5, 0, Math.PI * 2);
-  ctx.fillStyle = "#d23b2e"; ctx.fill();
-  text(ctx, "the house · button at centre", teeX, teeY + rings[0] + 24,
-    `italic 16px ${HAND}`, "rgba(30,50,75,0.8)", "center");
+  ctx.beginPath(); ctx.arc(teeX, teeY, 5, 0, Math.PI * 2); ctx.fillStyle = "#d23b2e"; ctx.fill();
 
-  // Centre line (dashed) and tee line (solid), under the stones.
   ctx.strokeStyle = "rgba(36,60,90,0.35)"; ctx.lineWidth = 2;
   ctx.setLineDash([14, 10]); line(ctx, left + 6, teeY, right - 6, teeY);
   ctx.setLineDash([]); line(ctx, teeX, top + 6, teeX, bottom - 6);
+  text(ctx, "FREE GUARD ZONE", (hogX + teeX - rings[0]) / 2, teeY - rings[0] + 20,
+    `900 14px ${SANS}`, "#2f5d8a", "center");
 
-  ctx.font = `bold 14px ${SERIF}`;
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.lineWidth = 4; ctx.strokeStyle = "rgba(238,247,253,0.85)";
-  ctx.strokeText("FREE GUARD ZONE", (hogX + teeX - rings[0]) / 2, teeY - rings[0] + 20);
-  ctx.fillStyle = "#2f5d8a";
-  ctx.fillText("FREE GUARD ZONE", (hogX + teeX - rings[0]) / 2, teeY - rings[0] + 20);
-
-  // Hog and back lines in red-pencil, with upright labels reading bottom-to-top.
-  ctx.strokeStyle = PALETTE.pencil; ctx.lineWidth = 5;
-  line(ctx, hogX, top, hogX, bottom);
-  line(ctx, backX, top, backX, bottom);
+  ctx.strokeStyle = RED; ctx.lineWidth = 5;
+  line(ctx, hogX, top, hogX, bottom); line(ctx, backX, top, backX, bottom);
   for (const [label, x] of [["HOG LINE", hogX - 12], ["BACK LINE", backX + 13]]) {
-    ctx.save();
-    ctx.translate(x, teeY); ctx.rotate(-Math.PI / 2);
-    text(ctx, label, 0, 0, `900 16px ${SERIF}`, PALETTE.pencil, "center");
-    ctx.restore();
+    ctx.save(); ctx.translate(x, teeY); ctx.rotate(-Math.PI / 2);
+    text(ctx, label, 0, 0, `900 15px ${SANS}`, RED, "center"); ctx.restore();
   }
-
-  // The hack: two foothold bars.
-  ctx.strokeStyle = PALETTE.ink; ctx.lineWidth = 5; ctx.lineCap = "round";
+  ctx.strokeStyle = NAVY; ctx.lineWidth = 5; ctx.lineCap = "round";
   line(ctx, hackX - 16, teeY - 20, hackX + 16, teeY - 20);
   line(ctx, hackX - 16, teeY + 20, hackX + 16, teeY + 20);
-  text(ctx, "the hack", hackX, teeY + 44, `italic 15px ${HAND}`, "rgba(30,50,75,0.8)", "center");
-
-  // Distance ticks along the bottom boards.
-  ctx.strokeStyle = "rgba(36,60,90,0.55)"; ctx.lineWidth = 2;
-  for (const ft of [10, 20, 30, 40]) {
-    const x = hackX + ft * 15.5;
-    line(ctx, x, bottom - 10, x, bottom);
-    ctx.font = `bold 12px ${SERIF}`;
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.lineWidth = 4; ctx.strokeStyle = "rgba(238,247,253,0.9)";
-    ctx.strokeText(`${ft} ft`, x, bottom - 22);
-    ctx.fillStyle = "rgba(36,60,90,0.75)";
-    ctx.fillText(`${ft} ft`, x, bottom - 22);
-  }
-
-  ctx.strokeStyle = PALETTE.ink; ctx.lineWidth = 3;
-  ctx.strokeRect(left, top, right - left, bottom - top);
+  text(ctx, "HACK", hackX, teeY + 44, `900 13px ${SANS}`, "rgba(30,50,75,0.8)", "center");
+  ctx.strokeStyle = NAVY; ctx.lineWidth = 3; ctx.strokeRect(left, top, right - left, bottom - top);
 }
 
-// ---- trails: ghost road, brushed glaze lane, aim pencil ----------------------
 function drawGhostTrail(ctx, state) {
   if (!state.ghostTrail || state.ghostTrail.length < 2) return;
-  ctx.save();
-  ctx.globalAlpha = 0.35;
-  ctx.strokeStyle = PALETTE.pencil; ctx.lineWidth = 3; ctx.setLineDash([8, 7]);
-  ctx.lineJoin = "round"; ctx.lineCap = "round";
-  polyline(ctx, state.ghostTrail);
-  ctx.restore();
+  ctx.save(); ctx.globalAlpha = 0.4; ctx.strokeStyle = CYAN; ctx.lineWidth = 3;
+  ctx.setLineDash([8, 7]); ctx.lineJoin = "round"; ctx.lineCap = "round";
+  polyline(ctx, state.ghostTrail); ctx.restore();
 }
 
 function drawTrail(ctx, state) {
   const pts = state.trail;
   if (!pts || pts.length < 2) return;
-  ctx.save();
-  ctx.lineJoin = "round"; ctx.lineCap = "round";
-  // The glaze lane the brushes melted: one clean pale band, not hatch marks.
-  ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 26;
-  polyline(ctx, pts);
-  // Lane edges, offset along the path normal.
+  ctx.save(); ctx.lineJoin = "round"; ctx.lineCap = "round";
+  ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 26; polyline(ctx, pts);
   for (const side of [-12, 12]) {
     const edge = pts.map((p, i) => {
-      const q = pts[Math.min(i + 1, pts.length - 1)];
-      const o = pts[Math.max(i - 1, 0)];
-      const dx = q.x - o.x, dy = q.y - o.y;
-      const len = Math.hypot(dx, dy) || 1;
+      const q = pts[Math.min(i + 1, pts.length - 1)], o = pts[Math.max(i - 1, 0)];
+      const dx = q.x - o.x, dy = q.y - o.y, len = Math.hypot(dx, dy) || 1;
       return { x: p.x + (-dy / len) * side, y: p.y + (dx / len) * side };
     });
-    ctx.strokeStyle = "rgba(47,111,178,0.35)"; ctx.lineWidth = 1.5;
-    polyline(ctx, edge);
+    ctx.strokeStyle = "rgba(36,86,200,0.4)"; ctx.lineWidth = 1.5; polyline(ctx, edge);
   }
-  // Short diagonal brush strokes across the lane, roughly every 20px of travel.
   ctx.strokeStyle = "rgba(70,90,110,0.35)"; ctx.lineWidth = 2;
   let carry = 0;
   for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i];
-    const seg = Math.hypot(b.x - a.x, b.y - a.y);
-    if (seg === 0) continue;
+    const a = pts[i - 1], b = pts[i], seg = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!seg) continue;
     const ux = (b.x - a.x) / seg, uy = (b.y - a.y) / seg;
     for (let d = 20 - carry; d <= seg; d += 20) {
       const cx = a.x + ux * d, cy = a.y + uy * d;
-      const px = -uy, py = ux; // normal
-      const tx = (ux + px) / Math.SQRT2, ty = (uy + py) / Math.SQRT2; // 45° stroke
+      const tx = (ux - uy) / Math.SQRT2, ty = (uy + ux) / Math.SQRT2;
       line(ctx, cx - tx * 8, cy - ty * 8, cx + tx * 8, cy + ty * 8);
     }
     carry = (carry + seg) % 20;
@@ -259,81 +182,69 @@ function drawAim(ctx, state) {
   if (state.phase !== "aim" || !state.aimPath || state.aimPath.length < 2) return;
   const pts = state.aimPath;
   ctx.save();
-  ctx.strokeStyle = PALETTE.pencil; ctx.lineWidth = 3.5; ctx.setLineDash([12, 8]);
-  ctx.lineJoin = "round"; ctx.lineCap = "round";
-  polyline(ctx, pts);
+  ctx.strokeStyle = RED; ctx.lineWidth = 3.5; ctx.setLineDash([12, 8]);
+  ctx.lineJoin = "round"; ctx.lineCap = "round"; polyline(ctx, pts);
   ctx.setLineDash([]);
   const end = pts[pts.length - 1];
   ctx.lineWidth = 3.5;
   line(ctx, end.x - 11, end.y - 11, end.x + 11, end.y + 11);
   line(ctx, end.x - 11, end.y + 11, end.x + 11, end.y - 11);
-  const label = state.spin > 0 ? "curls in ↷" : "curls out ↶";
-  const lx = Math.max(SHEET.left + 70, Math.min(SHEET.right - 70, end.x));
-  ctx.font = `italic bold 17px ${HAND}`;
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.lineWidth = 4; ctx.strokeStyle = "rgba(255,248,232,0.85)";
-  ctx.strokeText(label, lx, end.y - 30);
-  ctx.fillStyle = PALETTE.pencil;
-  ctx.fillText(label, lx, end.y - 30);
+  text(ctx, state.spin > 0 ? "CURL ↷ IN" : "CURL ↶ OUT",
+    Math.max(SHEET.left + 70, Math.min(SHEET.right - 70, end.x)), end.y - 30,
+    `900 16px ${SANS}`, RED, "center");
   ctx.restore();
 }
 
-// ---- stones ------------------------------------------------------------------
+// ---- stones ---------------------------------------------------------------------
 export function drawStone(ctx, stone, state, ghost = false) {
   if (!stone || stone.out) return;
-  const r = SHEET.stoneR;
+  drawStoneAt(ctx, stone.x, stone.y, SHEET.stoneR, stone, ghost);
+  if (state && state.shotRock === stone && !ghost) {
+    ctx.save();
+    ctx.strokeStyle = GOLD; ctx.lineWidth = 3.5; ctx.setLineDash([7, 5]);
+    ctx.beginPath(); ctx.arc(stone.x, stone.y, SHEET.stoneR + 7, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    rr(ctx, stone.x - 118, stone.y - SHEET.stoneR - 34, 104, 22, 4);
+    ctx.fillStyle = NAVY; ctx.fill();
+    text(ctx, `SHOT ROCK ${measureCm(stone)}cm`, stone.x - 66, stone.y - SHEET.stoneR - 23,
+      `900 13px ${SANS}`, GOLD, "center");
+    ctx.restore();
+  }
+}
+
+function drawStoneAt(ctx, x, y, r, stone, ghost = false) {
   const team = TEAMS[stone.team];
   ctx.save();
   if (ghost) ctx.globalAlpha = 0.45;
-
-  // Soft shadow on the ice.
-  ctx.beginPath();
-  ctx.ellipse(stone.x + 3, stone.y + 5, r * 1.02, r * 0.82, 0, 0, Math.PI * 2);
+  ctx.beginPath(); ctx.ellipse(x + 3, y + 5, r * 1.02, r * 0.82, 0, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(20,40,60,0.28)"; ctx.fill();
-
-  // Granite body.
-  const g = ctx.createRadialGradient(stone.x - r * 0.35, stone.y - r * 0.4, r * 0.15, stone.x, stone.y, r);
-  g.addColorStop(0, "#f4f6f8");
-  g.addColorStop(0.62, "#c9d2da");
-  g.addColorStop(1, "#8d9aa6");
-  ctx.beginPath(); ctx.arc(stone.x, stone.y, r, 0, Math.PI * 2);
-  ctx.fillStyle = g; ctx.fill();
-  ctx.strokeStyle = PALETTE.ink; ctx.lineWidth = 2.5; ctx.stroke();
-
-  // Team-coloured running band inside.
-  ctx.beginPath(); ctx.arc(stone.x, stone.y, r * 0.62, 0, Math.PI * 2);
-  ctx.fillStyle = team.stone; ctx.fill();
-  ctx.strokeStyle = team.dark; ctx.lineWidth = 2; ctx.stroke();
-
-  // The handle, turned by the stone's angle.
-  const hx = Math.cos(stone.angle || 0) * 8, hy = Math.sin(stone.angle || 0) * 8;
-  ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 5; ctx.lineCap = "round";
-  line(ctx, stone.x - hx, stone.y - hy, stone.x + hx, stone.y + hy);
-  ctx.strokeStyle = "rgba(36,35,33,0.35)"; ctx.lineWidth = 1.2;
-  line(ctx, stone.x - hx, stone.y - hy + 3, stone.x + hx, stone.y + hy + 3);
-
-  // Specular kiss on the granite.
-  ctx.beginPath(); ctx.arc(stone.x - r * 0.42, stone.y - r * 0.48, 3, 0, Math.PI * 2);
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.15, x, y, r);
+  g.addColorStop(0, "#f4f6f8"); g.addColorStop(0.62, "#c9d2da"); g.addColorStop(1, "#8d9aa6");
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = NAVY; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, r * 0.62, 0, Math.PI * 2);
+  ctx.fillStyle = team.stone; ctx.fill(); ctx.strokeStyle = team.dark; ctx.lineWidth = 2; ctx.stroke();
+  const hx = Math.cos(stone.angle || 0) * r * 0.44, hy = Math.sin(stone.angle || 0) * r * 0.44;
+  ctx.strokeStyle = "#ffffff"; ctx.lineWidth = Math.max(3, r * 0.28); ctx.lineCap = "round";
+  line(ctx, x - hx, y - hy, x + hx, y + hy);
+  ctx.beginPath(); ctx.arc(x - r * 0.42, y - r * 0.48, r * 0.16, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill();
   ctx.restore();
+}
 
-  // Shot rock gets the editor's red ring and a marginal note, clear of the button.
-  if (state && state.shotRock === stone && !ghost) {
-    ctx.save();
-    ctx.strokeStyle = PALETTE.pencil; ctx.lineWidth = 3; ctx.setLineDash([7, 5]);
-    ctx.beginPath(); ctx.arc(stone.x, stone.y, r + 7, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-    const lx = stone.x - 34, ly = stone.y - r - 20;
-    ctx.strokeStyle = "rgba(192,57,43,0.75)"; ctx.lineWidth = 1.5;
-    line(ctx, lx + 6, ly + 6, stone.x - r * 0.55, stone.y - r * 0.72);
-    ctx.font = `italic bold 15px ${HAND}`;
-    ctx.textAlign = "right"; ctx.textBaseline = "middle";
-    ctx.lineWidth = 4; ctx.strokeStyle = "rgba(255,248,232,0.85)";
-    ctx.strokeText("shot rock!", lx, ly);
-    ctx.fillStyle = PALETTE.pencil;
-    ctx.fillText("shot rock!", lx, ly);
-    ctx.restore();
+// Measure caliper: shot rock to button, on the main sheet.
+function drawMeasure(ctx, state) {
+  const s = state.shotRock;
+  if (!s || s.out) return;
+  ctx.save();
+  ctx.strokeStyle = NAVY; ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
+  line(ctx, s.x, s.y, SHEET.teeX, SHEET.teeY);
+  ctx.setLineDash([]);
+  for (const [x, y] of [[s.x, s.y], [SHEET.teeX, SHEET.teeY]]) {
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = GOLD; ctx.fill(); ctx.strokeStyle = NAVY; ctx.lineWidth = 1.5; ctx.stroke();
   }
+  ctx.restore();
 }
 
 function drawSweeping(ctx, state) {
@@ -343,203 +254,257 @@ function drawSweeping(ctx, state) {
   ctx.save();
   for (const side of [-30, 30]) {
     const bx = stone.x + 26, by = stone.y + side;
-    // Brush handle reaching back toward the stone.
-    ctx.strokeStyle = PALETTE.graphite; ctx.lineWidth = 3.5; ctx.lineCap = "round";
+    ctx.strokeStyle = "#3a4356"; ctx.lineWidth = 3.5; ctx.lineCap = "round";
     line(ctx, bx, by, stone.x + 8, stone.y + side * 0.35);
-    // Brush head.
     rr(ctx, bx - 5, by - 16, 10, 32, 3);
-    ctx.fillStyle = PALETTE.mustard; ctx.fill();
-    ctx.strokeStyle = PALETTE.ink; ctx.lineWidth = 2; ctx.stroke();
-    // Team bobble beside the head.
+    ctx.fillStyle = GOLD; ctx.fill(); ctx.strokeStyle = NAVY; ctx.lineWidth = 2; ctx.stroke();
     ctx.beginPath(); ctx.arc(bx + 14, by, 9, 0, Math.PI * 2);
-    ctx.fillStyle = team.stone; ctx.fill();
-    ctx.strokeStyle = team.dark; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = team.stone; ctx.fill(); ctx.strokeStyle = team.dark; ctx.lineWidth = 2; ctx.stroke();
   }
-  ctx.font = `900 22px ${SERIF}`;
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.lineWidth = 5; ctx.strokeStyle = "rgba(255,248,232,0.9)";
+  ctx.font = `900 24px ${SANS}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.lineWidth = 6; ctx.strokeStyle = NAVY;
   ctx.strokeText("SWEEP!", stone.x + 30, stone.y - 58);
-  ctx.fillStyle = PALETTE.pencil;
-  ctx.fillText("SWEEP!", stone.x + 30, stone.y - 58);
+  ctx.fillStyle = GOLD; ctx.fillText("SWEEP!", stone.x + 30, stone.y - 58);
   ctx.restore();
 }
 
 function drawImpact(ctx, state) {
   const hit = state.impact;
   if (!hit || performance.now() - hit.at >= 900) return;
-  ctx.save();
-  ctx.strokeStyle = "#e2b34b"; ctx.lineWidth = 3; ctx.lineCap = "round";
+  ctx.save(); ctx.strokeStyle = GOLD; ctx.lineWidth = 3.5; ctx.lineCap = "round";
   for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2 + 0.26;
-    const len = i % 2 === 0 ? 22 : 10;
-    line(ctx,
-      hit.x + Math.cos(a) * 5, hit.y + Math.sin(a) * 5,
+    const a = (i / 12) * Math.PI * 2 + 0.26, len = i % 2 === 0 ? 26 : 12;
+    line(ctx, hit.x + Math.cos(a) * 5, hit.y + Math.sin(a) * 5,
       hit.x + Math.cos(a) * len, hit.y + Math.sin(a) * len);
   }
-  ctx.beginPath(); ctx.arc(hit.x, hit.y, 4, 0, Math.PI * 2);
-  ctx.fillStyle = "#ffffff"; ctx.fill();
-  ctx.strokeStyle = "#e2b34b"; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(hit.x, hit.y, 5, 0, Math.PI * 2);
+  ctx.fillStyle = WHITE; ctx.fill(); ctx.strokeStyle = GOLD; ctx.lineWidth = 1.5; ctx.stroke();
   ctx.restore();
 }
 
-function drawAnnotate(ctx, state) {
-  const inkBlue = "rgba(30,50,75,0.75)";
-  text(ctx, "sweeping straightens the line —", SHEET.left + 14, SHEET.top + 24,
-    `italic 15px ${HAND}`, inkBlue);
-  text(ctx, "and stretches the stone. timing is everything.", SHEET.left + 14, SHEET.top + 46,
-    `italic 15px ${HAND}`, inkBlue);
-  if (state.lastGrade) {
-    text(ctx, state.lastGrade, SHEET.right - 34, SHEET.top + 26,
-      `italic bold 19px ${HAND}`, PALETTE.pencil, "right");
+// ---- right rail: HOUSE CAM, shot log, mode/skip card ---------------------------
+const RAIL_X = 1026, RAIL_W = 238;
+
+function drawHouseCam(ctx, state) {
+  const x = RAIL_X, y = SHEET.top, w = RAIL_W, h = 238;
+  rr(ctx, x, y, w, h, 8); ctx.fillStyle = PANEL; ctx.fill();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 2.5; ctx.stroke();
+  rr(ctx, x + 10, y + 10, 104, 24, 4); ctx.fillStyle = RED; ctx.fill();
+  text(ctx, "◉ HOUSE CAM", x + 62, y + 23, `900 14px ${SANS}`, WHITE, "center");
+  text(ctx, "ZOOM ×1.3", x + w - 12, y + 23, `700 13px ${SANS}`, CYAN, "right");
+
+  // True magnified re-render of the house crop, clipped to the PiP window.
+  const vx = x + 8, vy = y + 42, vw = w - 16, vh = h - 84;
+  const scale = 1.3;
+  const cx = vx + vw / 2, cy = vy + vh / 2;
+  const mapX = (wx) => cx + (wx - SHEET.teeX) * scale;
+  const mapY = (wy) => cy + (wy - SHEET.teeY) * scale;
+  ctx.save();
+  rr(ctx, vx, vy, vw, vh, 6); ctx.clip();
+  ctx.fillStyle = "#eaf5fd"; ctx.fillRect(vx, vy, vw, vh);
+  const ringColors = ["#2456c8", "#ffffff", "#d23b2e", "#ffffff"];
+  for (let i = 0; i < SHEET.rings.length; i++) {
+    ctx.beginPath(); ctx.arc(cx, cy, SHEET.rings[i] * scale, 0, Math.PI * 2);
+    ctx.fillStyle = ringColors[i]; ctx.fill();
+    ctx.strokeStyle = NAVY; ctx.lineWidth = 2; ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(36,60,90,0.4)"; ctx.lineWidth = 1.5;
+  line(ctx, vx, cy, vx + vw, cy); line(ctx, cx, vy, cx, vy + vh);
+  for (const s of state.stones || []) {
+    if (s.out) continue;
+    const px = mapX(s.x), py = mapY(s.y);
+    if (px < vx - 30 || px > vx + vw + 30 || py < vy - 30 || py > vy + vh + 30) continue;
+    drawStoneAt(ctx, px, py, SHEET.stoneR * scale, s);
+    if (state.shotRock === s) {
+      ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.arc(px, py, SHEET.stoneR * scale + 6, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = NAVY; ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
+      line(ctx, px, py, cx, cy); ctx.setLineDash([]);
+    }
+  }
+  ctx.restore();
+  rr(ctx, vx, vy, vw, vh, 6); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 1.5; ctx.stroke();
+
+  const s = state.shotRock;
+  text(ctx, s ? `MEASURE  ${TEAMS[s.team].short}  ${measureCm(s)} cm to button` : "MEASURE  —  house empty",
+    x + w / 2, y + h - 20, `900 15px ${SANS}`, s ? GOLD : "#8fa0c4", "center");
+}
+
+function drawShotLog(ctx, state) {
+  const x = RAIL_X, y = SHEET.top + 248, w = RAIL_W, h = 122;
+  rr(ctx, x, y, w, h, 8); ctx.fillStyle = PANEL; ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1.5; ctx.stroke();
+  text(ctx, "SHOT LOG", x + 12, y + 18, `900 16px ${SANS}`, WHITE);
+  text(ctx, `ICE: ${state.ice.name}`, x + w - 12, y + 18, `700 12px ${SANS}`, CYAN, "right");
+  const rows = (state.shotLog || []).slice(0, 5);
+  if (!rows.length) text(ctx, "No stones thrown yet.", x + 12, y + 46, `italic 14px ${SANS}`, "#8fa0c4");
+  rows.forEach((r, i) => {
+    const ry = y + 44 + i * 16;
+    ctx.fillStyle = TEAMS[r.team].stone; ctx.fillRect(x + 12, ry - 6, 10, 12);
+    text(ctx, `${TEAMS[r.team].short} ${r.call}`, x + 28, ry, `700 13px ${SANS}`, WHITE);
+    text(ctx, r.grade, x + w - 12, ry, `700 13px ${SANS}`, GOLD, "right");
+  });
+}
+
+function drawModeCard(ctx, state) {
+  const x = RAIL_X, y = SHEET.top + 380, w = RAIL_W, h = SHEET.bottom - y;
+  rr(ctx, x, y, w, h, 8); ctx.fillStyle = PANEL; ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1.5; ctx.stroke();
+  const skip = SKIPS[state.skipIndex];
+  if (state.mode === "tournament") {
+    text(ctx, "TOURNAMENT LADDER", x + 12, y + 18, `900 15px ${SANS}`, GOLD);
+    TOURNAMENT_ROUNDS.forEach((round, i) => {
+      const ry = y + 44 + i * 24;
+      const done = state.tournament.results[i];
+      const current = i === state.tournament.round && !done;
+      text(ctx, round.short, x + 12, ry, `900 14px ${SANS}`, current ? CYAN : "#8fa0c4");
+      text(ctx, SKIPS[round.skipIndex].name, x + 48, ry, `700 14px ${SANS}`, WHITE);
+      text(ctx, done ? (done === "W" ? "WON ✓" : "LOST ✕") : current ? "● LIVE" : "—",
+        x + w - 12, ry, `900 13px ${SANS}`, done === "W" ? "#3ddc84" : done ? RED : CYAN, "right");
+    });
+  } else if (state.mode === "challenge") {
+    const p = PUZZLES[state.puzzleIndex];
+    text(ctx, `PUZZLE ${state.puzzleIndex + 1}/6 · ${p.name}`, x + 12, y + 18, `900 14px ${SANS}`, GOLD);
+    text(ctx, `TARGET: ${p.target}`, x + 12, y + 42, `900 14px ${SANS}`, WHITE);
+    const words = p.brief.split(" "); let lineStr = "", ly = y + 64;
+    ctx.font = `13px ${SANS}`;
+    for (const word of words) {
+      if (ctx.measureText(`${lineStr} ${word}`).width > w - 24 && lineStr) {
+        text(ctx, lineStr, x + 12, ly, `13px ${SANS}`, "#bcd0ff"); ly += 16; lineStr = word;
+      } else lineStr = lineStr ? `${lineStr} ${word}` : word;
+    }
+    if (lineStr && ly < y + h - 6) text(ctx, lineStr, x + 12, ly, `13px ${SANS}`, "#bcd0ff");
+  } else {
+    text(ctx, "RIVAL SKIP  (D to change)", x + 12, y + 18, `900 14px ${SANS}`, GOLD);
+    text(ctx, skip.name, x + 12, y + 42, `900 19px ${SANS}`, WHITE);
+    text(ctx, skip.title, x + 12, y + 64, `700 13px ${SANS}`, CYAN);
+    text(ctx, skip.blurb, x + 12, y + 86, `italic 12.5px ${SANS}`, "#bcd0ff");
   }
 }
 
-// ---- the column: ice report, scorecard, commentary ---------------------------
-function drawColumn(ctx, state) {
-  const x = 1026, w = 238, top = SHEET.top, bottom = SHEET.bottom;
-  const ix = x + 14, iw = w - 28;
-  ctx.fillStyle = PALETTE.column;
-  ctx.fillRect(x, top, w, bottom - top);
-  ctx.strokeStyle = PALETTE.ink; ctx.lineWidth = 2.5;
-  ctx.strokeRect(x, top, w, bottom - top);
-
-  text(ctx, "THE COLUMN", x + w / 2, top + 24, `900 21px ${SERIF}`, PALETTE.ink, "center");
-  text(ctx, "notes from the skip's chair", x + w / 2, top + 46,
-    `italic 13px ${SERIF}`, PALETTE.graphite, "center");
-  ctx.strokeStyle = PALETTE.rule; ctx.lineWidth = 1.5;
-  line(ctx, ix, top + 60, ix + iw, top + 60);
-
-  text(ctx, `ICE: ${state.ice.name}`, ix, top + 82, `900 17px ${SERIF}`, PALETTE.ink);
-  ctx.font = `15px ${SERIF}`;
-  wrapLines(ctx, state.ice.note, iw).slice(0, 3).forEach((ln, i) => {
-    text(ctx, ln, ix, top + 104 + i * 19, `15px ${SERIF}`, PALETTE.graphite);
+// ---- mode overlay (aim preset / mode select): ladder + puzzle card over hack ---
+function drawModeOverlay(ctx, state) {
+  if (!state.showModeCard) return;
+  const x = 64, y = 136, w = 470, h = 318;
+  ctx.save();
+  rr(ctx, x, y, w, h, 12); ctx.fillStyle = "rgba(10,22,51,0.94)"; ctx.fill();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.stroke();
+  text(ctx, "TOURNAMENT LADDER", x + 22, y + 30, `900 24px ${SANS}`, WHITE);
+  text(ctx, "T", x + w - 34, y + 30, `900 22px ${SANS}`, GOLD, "center");
+  TOURNAMENT_ROUNDS.forEach((round, i) => {
+    const ry = y + 68 + i * 34, sk = SKIPS[round.skipIndex];
+    const done = state.tournament.results[i];
+    rr(ctx, x + 18, ry - 15, w - 36, 30, 6);
+    ctx.fillStyle = i === state.tournament.round && !done ? NAVY2 : "rgba(255,255,255,0.07)"; ctx.fill();
+    text(ctx, round.stage, x + 30, ry, `900 15px ${SANS}`, CYAN);
+    text(ctx, `${sk.name} — ${sk.title}`, x + 172, ry, `700 15px ${SANS}`, WHITE);
+    text(ctx, done ? (done === "W" ? "WON ✓" : "LOST ✕") : i === state.tournament.round ? "● LIVE" : "LOCKED",
+      x + w - 30, ry, `900 13px ${SANS}`, done === "W" ? "#3ddc84" : done ? RED : GOLD, "right");
   });
-  ctx.strokeStyle = PALETTE.rule;
-  line(ctx, ix, top + 168, ix + iw, top + 168);
+  text(ctx, "CHALLENGE PUZZLES", x + 22, y + 188, `900 24px ${SANS}`, WHITE);
+  text(ctx, "C", x + w - 34, y + 188, `900 22px ${SANS}`, GOLD, "center");
+  PUZZLES.forEach((p, i) => {
+    const px = x + 22 + (i % 2) * 226, py = y + 222 + Math.floor(i / 2) * 30;
+    const cleared = state.clearedPuzzles && state.clearedPuzzles[i];
+    text(ctx, `${i + 1}. ${p.name}`, px, py, `700 14px ${SANS}`, cleared ? "#3ddc84" : WHITE);
+    text(ctx, cleared ? "✓" : p.target, px + 4, py + 15, `12px ${SANS}`, cleared ? "#3ddc84" : "#8fa0c4");
+  });
+  ctx.restore();
+}
 
-  // End-by-end scorecard, set like a results table.
-  text(ctx, "SCORECARD", ix, top + 188, `bold 14px ${SERIF}`, PALETTE.ink);
-  const cellW = 20, gridX = ix + 38;
-  const scores = state.endScores || [];
+// ---- scorecard graphic (end settle / final) -------------------------------------
+function drawScorecard(ctx, state) {
+  if (state.phase !== "endBanner" && state.phase !== "over") return;
+  if (!state.endScores || !state.endScores.length) return;
+  const x = 64, y = 448, w = 600, h = 146;
+  ctx.save();
+  rr(ctx, x, y, w, h, 10); ctx.fillStyle = "rgba(10,22,51,0.95)"; ctx.fill();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 2.5; ctx.stroke();
+  text(ctx, "SCORECARD", x + 20, y + 24, `900 20px ${SANS}`, GOLD);
+  const gx = x + 150, cell = 46;
+  for (let e = 0; e < state.matchEnds; e++) {
+    text(ctx, String(e + 1), gx + e * cell + cell / 2, y + 24, `900 15px ${SANS}`,
+      e === state.end - 1 ? CYAN : "#8fa0c4", "center");
+  }
+  text(ctx, "TOT", gx + state.matchEnds * cell + 26, y + 24, `900 15px ${SANS}`, GOLD, "center");
   for (let t = 0; t < 2; t++) {
-    const y = top + 212 + t * 24;
-    text(ctx, TEAMS[t].short, ix, y, `bold 13px ${SERIF}`, TEAMS[t].ink);
-    for (let e = 0; e < 8; e++) {
-      const cx = gridX + e * cellW;
-      const played = scores[e] !== undefined && scores[e] !== null;
-      const val = played ? String(scores[e][t] ?? 0) : "·";
-      const isCurrent = e === state.end - 1;
-      if (isCurrent) {
-        ctx.strokeStyle = PALETTE.pencil; ctx.lineWidth = 1.8;
-        ctx.strokeRect(cx + 1, y - 10, cellW - 2, 20);
-      }
-      text(ctx, val, cx + cellW / 2, y,
-        `${played && scores[e][t] > 0 ? "bold " : ""}13px ${SERIF}`,
-        played ? PALETTE.ink : PALETTE.graphite, "center");
+    const ry = y + 62 + t * 42;
+    ctx.fillStyle = TEAMS[t].stone; ctx.fillRect(x + 20, ry - 14, 12, 28);
+    text(ctx, TEAMS[t].short, x + 42, ry, `900 19px ${SANS}`, WHITE);
+    for (let e = 0; e < state.matchEnds; e++) {
+      const row = state.endScores[e];
+      const val = row ? String(row[t] ?? 0) : "·";
+      if (e === state.end - 1) { ctx.strokeStyle = CYAN; ctx.lineWidth = 2; ctx.strokeRect(gx + e * cell + 3, ry - 17, cell - 6, 34); }
+      text(ctx, val, gx + e * cell + cell / 2, ry, `900 20px ${SANS}`,
+        row && row[t] > 0 ? GOLD : "#dbe6ff", "center");
     }
-    text(ctx, String(state.score[t]), gridX + 8 * cellW + 14, y,
-      `900 15px ${SERIF}`, TEAMS[t].ink, "center");
+    text(ctx, String(state.score[t]), gx + state.matchEnds * cell + 26, ry, `900 26px ${SANS}`, WHITE, "center");
   }
-  ctx.strokeStyle = PALETTE.rule; ctx.lineWidth = 1.5;
-  line(ctx, ix, top + 258, ix + iw, top + 258);
-
-  // Commentary, newest first, clipped to the space above the footer rule.
-  ctx.font = `15.5px ${SERIF}`;
-  let cy = top + 278;
-  const maxY = bottom - 92;
-  for (const item of (state.commentary || []).slice(0, 6)) {
-    for (const ln of wrapLines(ctx, `• ${item}`, iw)) {
-      if (cy > maxY) break;
-      text(ctx, ln, ix, cy, `15.5px ${SERIF}`, PALETTE.ink);
-      cy += 17;
-    }
-    if (cy > maxY) break;
-  }
-
-  ctx.strokeStyle = PALETTE.rule;
-  line(ctx, ix, bottom - 78, ix + iw, bottom - 78);
-  text(ctx, `Rival: ${state.levelName}`, ix, bottom - 58, `bold 15px ${SERIF}`, PALETTE.ink);
-  const shotLine = state.shotRock
-    ? `Shot rock: ${TEAMS[state.shotRock.team].name}, ${Math.round(distToButton(state.shotRock))}px from the button`
-    : "Shot rock: nobody home yet";
-  ctx.font = `italic 14px ${SERIF}`;
-  wrapLines(ctx, shotLine, iw).slice(0, 2).forEach((ln, i) => {
-    text(ctx, ln, ix, bottom - 36 + i * 17, `italic 14px ${SERIF}`, PALETTE.graphite);
-  });
+  ctx.restore();
 }
 
-// ---- bottom bar: call line and the weight meter ------------------------------
-function drawBottom(ctx, state) {
+// ---- lower-third call bar + weight meter -----------------------------------------
+function drawLowerThird(ctx, state) {
   const y = 626;
-  ctx.strokeStyle = PALETTE.ink; ctx.lineWidth = 2;
-  line(ctx, 32, y, 1248, y);
-
+  ctx.fillStyle = NAVY; ctx.fillRect(0, y, VIEW.w, VIEW.h - y);
+  ctx.fillStyle = RED; ctx.fillRect(0, y, 10, VIEW.h - y);
   const headline = state.phase === "over" ? state.message : state.callLine;
-  text(ctx, headline, 40, y + 30, `900 26px ${SERIF}`, PALETTE.ink);
-  if (state.phase !== "over") {
-    text(ctx, state.message, 40, y + 62, `italic 16px ${SERIF}`, PALETTE.graphite);
-  }
+  text(ctx, headline, 36, y + 28, `900 27px ${SANS}`, WHITE);
+  if (state.phase !== "over") text(ctx, state.message, 36, y + 60, `15px ${SANS}`, "#bcd0ff");
+  if (state.lastGrade) text(ctx, state.lastGrade, 36, y + 82, `900 15px ${SANS}`, GOLD);
 
-  const mx = 620, mw = 420, my = y + 28, mh = 20;
-  text(ctx, "WEIGHT", mx, y + 16, `bold 14px ${SERIF}`, PALETTE.ink);
-  const zones = [
-    ["GUARD", 0.30, 0.46, PALETTE.sage],
-    ["DRAW", 0.46, 0.62, PALETTE.mustard],
-    ["HIT", 0.62, 0.80, PALETTE.terracotta],
-    ["PEEL", 0.80, 1.00, PALETTE.pencil],
-  ];
-  ctx.fillStyle = PALETTE.paperLight;
-  ctx.fillRect(mx, my, mw, mh);
+  const mx = 640, mw = 380, my = y + 30, mh = 20;
+  text(ctx, "WEIGHT", mx, y + 16, `900 14px ${SANS}`, CYAN);
+  const zones = [["GUARD", 0.30, 0.46, "#3ddc84"], ["DRAW", 0.46, 0.62, GOLD],
+    ["HIT", 0.62, 0.80, "#ff8a3d"], ["PEEL", 0.80, 1.00, RED]];
+  ctx.fillStyle = "#26355e"; ctx.fillRect(mx, my, mw, mh);
   for (const [name, a, b, color] of zones) {
-    ctx.fillStyle = color;
-    ctx.fillRect(mx + a * mw, my, (b - a) * mw, mh);
-    text(ctx, name, mx + ((a + b) / 2) * mw, y + 62, `bold 13px ${SERIF}`, PALETTE.ink, "center");
+    ctx.fillStyle = color; ctx.fillRect(mx + a * mw, my, (b - a) * mw, mh);
+    text(ctx, name, mx + ((a + b) / 2) * mw, y + 64, `900 13px ${SANS}`, WHITE, "center");
   }
-  ctx.strokeStyle = PALETTE.ink; ctx.lineWidth = 2;
-  ctx.strokeRect(mx, my, mw, mh);
-
+  ctx.strokeStyle = WHITE; ctx.lineWidth = 2; ctx.strokeRect(mx, my, mw, mh);
   const px = mx + Math.max(0, Math.min(1, state.weight || 0)) * mw;
-  ctx.fillStyle = PALETTE.ink;
-  ctx.beginPath();
-  ctx.moveTo(px - 7, my - 9); ctx.lineTo(px + 7, my - 9); ctx.lineTo(px, my - 1);
+  ctx.fillStyle = WHITE;
+  ctx.beginPath(); ctx.moveTo(px - 7, my - 9); ctx.lineTo(px + 7, my - 9); ctx.lineTo(px, my - 1);
   ctx.closePath(); ctx.fill();
-  ctx.lineWidth = 2.5;
-  line(ctx, px, my - 1, px, my + mh);
+  ctx.lineWidth = 2.5; ctx.strokeStyle = WHITE; line(ctx, px, my - 1, px, my + mh);
 
-  const curl = state.spin > 0 ? "CURL ↷ in (Q/E)" : "CURL ↶ out (Q/E)";
-  text(ctx, curl, 1072, y + 30, `900 20px ${SERIF}`, PALETTE.pencil);
-  text(ctx, "1 Draw · 2 Guard · 3 Hit · 4 Peel", 1072, y + 60,
-    `italic 15px ${SERIF}`, PALETTE.graphite);
+  text(ctx, state.spin > 0 ? "CURL ↷ IN (Q/E)" : "CURL ↶ OUT (Q/E)", 1050, y + 28, `900 18px ${SANS}`, GOLD);
+  text(ctx, "1 Draw · 2 Guard · 3 Hit · 4 Peel", 1050, y + 54, `14px ${SANS}`, "#bcd0ff");
+  text(ctx, "T Tournament · C Challenge · N Match", 1050, y + 76, `900 14px ${SANS}`, CYAN);
 }
 
-// ---- banner: parked top-left so the house stays visible ----------------------
 function drawBanner(ctx, state) {
   if (!state.banner) return;
-  rr(ctx, 120, 150, 640, 104, 6);
-  ctx.fillStyle = "rgba(36,35,33,0.90)"; ctx.fill();
-  rr(ctx, 132, 162, 616, 80, 4);
-  ctx.strokeStyle = PALETTE.paperLight; ctx.lineWidth = 2; ctx.stroke();
-  text(ctx, state.banner.title, 440, 192, `900 40px ${SERIF}`, PALETTE.paperLight, "center");
-  text(ctx, state.banner.sub, 440, 232, `italic 20px ${SERIF}`, PALETTE.paperLight, "center");
+  rr(ctx, 110, 150, 660, 104, 8);
+  ctx.fillStyle = "rgba(10,22,51,0.94)"; ctx.fill();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = RED; ctx.fillRect(110, 150, 12, 104);
+  text(ctx, state.banner.title, 446, 192, `900 38px ${SANS}`, WHITE, "center");
+  text(ctx, state.banner.sub, 446, 232, `700 19px ${SANS}`, CYAN, "center");
 }
 
 export function drawScene(ctx, state) {
-  // Proof-sheet paper with faint ruled lines.
-  ctx.fillStyle = PALETTE.paper;
-  ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-  ctx.strokeStyle = "rgba(184,166,126,0.28)"; ctx.lineWidth = 1;
-  for (let y = 24; y < VIEW.h; y += 24) line(ctx, 0, y, VIEW.w, y);
-
-  drawMasthead(ctx, state);
+  ctx.fillStyle = NAVY; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+  drawTopBar(ctx, state);
   drawSheet(ctx, state);
   drawGhostTrail(ctx, state);
   drawTrail(ctx, state);
   drawAim(ctx, state);
+  drawMeasure(ctx, state);
   for (const stone of state.stones || []) drawStone(ctx, stone, state);
   drawSweeping(ctx, state);
   drawImpact(ctx, state);
-  drawAnnotate(ctx, state);
-  drawColumn(ctx, state);
-  drawBottom(ctx, state);
+  drawHouseCam(ctx, state);
+  drawShotLog(ctx, state);
+  drawModeCard(ctx, state);
+  drawModeOverlay(ctx, state);
+  drawScorecard(ctx, state);
+  drawLowerThird(ctx, state);
   drawBanner(ctx, state);
+  if (state.paused && !state.preset) {
+    rr(ctx, 560, 330, 160, 44, 8); ctx.fillStyle = "rgba(10,22,51,0.9)"; ctx.fill();
+    text(ctx, "❚❚ PAUSED", 640, 353, `900 20px ${SANS}`, GOLD, "center");
+  }
 }

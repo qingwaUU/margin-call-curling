@@ -1,9 +1,12 @@
-// Margin Call — Curling, Marked Up, second sheet (Node 22, standard library only): the
-// proof-sheet frame now holds real blue ice, with a classic blue-white-red house painted
-// at the far end instead of a newsprint sketch. Eight ends run under hammer and blank-end
-// rules, free-guard restore, called shots, sweeping that straightens the curl, and an AI
-// skip choosing with the same physics; an end-by-end scorecard tracks every end, and
-// granite collisions flash an impact starburst where the stones meet. The game itself is
+// Broom & Board — Championship Curling, third edition (Node 22, standard library only):
+// the game as a TV broadcast — navy arena, bright ice, classic blue-white-red house,
+// LIVE score bug with a 30-second shot clock, HOUSE CAM zoom inset with a centimetre
+// measure, a shot-log ticker and a lower-third call bar. Three modes: an eight-end
+// match, a tournament ladder (QF/SF/Final) against three named rival skips whose
+// personalities bend shot selection, and six judged challenge puzzles. Hammer and
+// blank-end rules, free-guard restore, called shots, sweeping that straightens the
+// curl, an end-by-end scorecard, and granite collisions flashing an impact starburst.
+// The game itself is
 // this directory's game/ folder, plain static files a desktop browser loads offline (no
 // library, no network request). This program hands it in: it copies game/ and screenshots/
 // from beside this file to /output and writes /output/dossier.json, the summary the judge
